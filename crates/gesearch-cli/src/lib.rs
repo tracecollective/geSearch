@@ -5,3 +5,4 @@ pub mod cards;
 pub mod cli;
 pub mod daemon;
 pub mod engine;
+pub mod models;

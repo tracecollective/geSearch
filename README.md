@@ -11,8 +11,8 @@ Built for both human developers and coding agents: no Python runtime, no externa
 ## Highlights
 
 - **Two-tier Linkup Racine CPU reranking (`--profile fast|accurate`):**
-  - `--profile fast` *(default)*: 7-layer / 64-d `late-xs.racine` (33.6 MiB) — **14.9 ms p50**, **0.432 MRR**, **459× faster** than GTE-ModernBERT INT8 ONNX.
-  - `--profile accurate`: full 149M `linkup-racine-late` (`late.racine`, 284.4 MiB) — **78.9 ms p50**, **0.455 MRR / 0.305 nDCG@5**, **86.5× faster** than GTE-ModernBERT INT8 ONNX while outperforming it on every ranking metric.
+  - `--profile fast` *(default)*: 7-layer / 64-d `late-xs.racine` (33.6 MiB) — **~459× faster** than a 149M cross-encoder (GTE-ModernBERT INT8 ONNX) on the same CPU (14.9 ms p50 on x86_64 AVX-512), **0.432 MRR**.
+  - `--profile accurate`: full 149M `linkup-racine-late` (`late.racine`, 284.4 MiB) — **~86.5× faster** than a 149M cross-encoder on the same CPU (78.9 ms p50 on x86_64 AVX-512), **0.455 MRR / 0.305 nDCG@5**, outperforming it on every ranking metric.
   - Symmetric **RRF-Blend** (`--rerank-mode rrf-blend`, default) fuses Stage-2 MaxSim rank with Stage-1 RRF (`k=60`) so exact lexical and symbol hits are never demoted; `--rerank-mode replace` is available opt-in.
 - **Native 1-hop structural graph expansion (`cg_1hop`, on by default):** Extracts static import, call, and test edges at index time (`graph.json`) and expands top Stage-1 seed files along 1-hop neighbors with query-term BM25 verification. Disable anytime with `--no-expand-1hop`.
 - **Token-budgeted inline source cards (`--cards --token-budget`):** Generous **80-line** default cards with `file:line` anchors, enclosing class/impl/function signatures, exported symbols, and query-centered windowing. Pass `--token-budget 3000` (or `300` for episodic memory) and `--no-omit-hints` to pack full function bodies cleanly.
@@ -57,11 +57,17 @@ gesearch bm25 how does community detection cluster nodes \
 
 ### 3. Enable Linkup Racine neural hybrid search (`fast` / `accurate`)
 
-Download the Linkup Racine HuggingFace checkpoints (`Linkup-Platform/linkup-racine-sparse-xs`, `linkup-racine-dense-xs`, `linkup-racine-late-xs`, and optionally `linkup-racine-late` for `--profile accurate`) and export them to compact `.racine` / `.ractok` files using the bundled exporter:
+Fetch and convert the Linkup Racine HuggingFace checkpoints directly in **Pure Rust** (zero Python required) into compact `.racine` / `.ractok` files under `~/.cache/gesearch/models`:
 
 ```bash
-python3 crates/racine-cpu/tools/export_racine.py --all --out-dir ~/.cache/gesearch/models
+# Fetch default fast profile (sparse-xs, dense-xs, late-xs, tokenizer)
+gesearch models fetch --profile fast
+
+# Optionally fetch the full 149M accurate tier (or --profile all for both)
+gesearch models fetch --profile accurate
 ```
+
+`gesearch models fetch` honors `HF_ENDPOINT` and `HF_TOKEN` if set, accepts `--out-dir <dir>` to customize the destination, and skips already-converted files unless `--force` is passed.
 
 Verify your SIMD backend and model weights with `doctor`:
 
@@ -73,7 +79,7 @@ gesearch doctor
 gesearch doctor --profile accurate
 ```
 
-You can also point to a custom directory via `--models-dir` or `$GESEARCH_MODELS_DIR`.
+You can also point to a custom directory via `--models-dir` or `$GESEARCH_MODELS_DIR`. *(For developers verifying bit-for-bit exporter parity, `crates/racine-cpu/tools/export_racine.py` is kept as an optional reference script.)*
 
 ### 4. Index & search with full hybrid retrieval and `--cards`
 
@@ -139,8 +145,8 @@ gesearch search how does community detection cluster nodes --cards
 |---|---|
 | `crates/gesearch-simd` | Runtime-dispatched INT8 dot product & MaxSim kernels (`avx512-vnni`, `avx2`, `neon`, scalar fallback) |
 | `crates/gesearch-index` | Structural AST chunker with coalescing, 5-lane classifier (`code`, `test`, `docs`, `lab`, `trace`/`memory`), CAS diffing, flat-posting BM25+, static `cg_1hop` graph, `.hseg` mmap segments, and weighted RRF fusion |
-| `crates/racine-cpu` | Pure-Rust INT8-G64 CPU inference engine for Linkup Racine (Sparse, Dense, Late) plus HuggingFace `.racine` export tools |
-| `crates/gesearch-cli` (`gestalt-search`) | `gesearch` CLI, `gesearchd` warm daemon, two-tier Racine presets, `--cards` renderer, and `doctor` diagnostics |
+| `crates/racine-cpu` | Pure-Rust INT8-G64 CPU inference engine for Linkup Racine (Sparse, Dense, Late) plus Pure-Rust `safetensors` → `.racine`/`.ractok` converter *(with `tools/export_racine.py` kept as an optional developer parity reference)* |
+| `crates/gesearch-cli` (`gestalt-search`) | `gesearch` CLI (`models fetch`, `index`, `search`, `doctor`), `gesearchd` warm daemon, two-tier Racine presets, and `--cards` renderer |
 
 ---
 

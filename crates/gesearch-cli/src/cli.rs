@@ -2,7 +2,7 @@
 //! episodic memory search CLI and warm `gesearchd` daemon.
 //!
 //! Subcommands: `index`, `search`, `batch`, `bm25`, `sparse`, `dense`, `rerank`,
-//! `fsearch`, `doctor`, `status`, and `serve` (`gesearchd`).
+//! `fsearch`, `models`, `doctor`, `status`, and `serve` (`gesearchd`).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ use crate::engine::{
     format_single_leg_hits, missing_accurate_model_error, resolve_late_model_path,
     resolve_models_dir, run_batch_queries, run_bm25_query, run_gestalt_query,
 };
+use crate::models::{FetchProfile, default_fetch_out_dir, fetch_models};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use gesearch_index::{
@@ -294,6 +295,11 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Manage and fetch Linkup Racine neural weights (`gesearch models fetch`)
+    Models {
+        #[command(subcommand)]
+        cmd: ModelsCommand,
+    },
     /// Check SIMD backend, Racine model presets (`fast` / `accurate`), and optional index health
     Doctor {
         /// Directory containing exported racine-cpu models (or set GESEARCH_MODELS_DIR / RACINE_MODELS_DIR)
@@ -332,6 +338,25 @@ enum Command {
         /// Unix socket path (default: ~/.cache/gesearch/gesearchd.sock)
         #[arg(long)]
         socket: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ModelsCommand {
+    /// Download Linkup Racine HuggingFace checkpoints and convert them in Pure Rust to `.racine` / `.ractok`
+    Fetch {
+        /// Which Racine tier(s) to fetch (`fast`, `accurate`, or `all`)
+        #[arg(long, value_enum, default_value_t = FetchProfile::Fast)]
+        profile: FetchProfile,
+        /// Output directory for `.racine` and `tokenizer.ractok` (default: ~/.cache/gesearch/models)
+        #[arg(long)]
+        out_dir: Option<PathBuf>,
+        /// Re-download and re-convert even if `.racine` / `.ractok` files already exist
+        #[arg(long)]
+        force: bool,
+        /// Emit machine-readable JSON report
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -770,6 +795,34 @@ pub fn run() -> Result<()> {
                 }
             }
         }
+        Command::Models { cmd } => match cmd {
+            ModelsCommand::Fetch {
+                profile,
+                out_dir,
+                force,
+                json,
+            } => {
+                let target_dir = out_dir.unwrap_or_else(default_fetch_out_dir);
+                if !json {
+                    eprintln!(
+                        "Fetching Linkup Racine models (profile={}) into {} ...",
+                        profile.as_str(),
+                        target_dir.display()
+                    );
+                }
+                let report = fetch_models(profile, &target_dir, force, json)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Ready: {} artifact(s) in {} (profile={})",
+                        report.artifacts.len(),
+                        report.out_dir,
+                        report.profile
+                    );
+                }
+            }
+        },
         Command::Doctor {
             models_dir,
             profile,
@@ -894,6 +947,59 @@ mod tests {
         run_cg_1hop_leg, run_exact_leg,
     };
     use gesearch_index::{ChunkMeta, Lane, classify_relpath};
+
+    #[test]
+    fn cli_parses_models_fetch_subcommand() {
+        let cli = Cli::try_parse_from(["gesearch", "models", "fetch"])
+            .expect("parse default models fetch");
+        match cli.cmd {
+            Command::Models {
+                cmd:
+                    ModelsCommand::Fetch {
+                        profile,
+                        out_dir,
+                        force,
+                        json,
+                    },
+            } => {
+                assert_eq!(profile, FetchProfile::Fast);
+                assert_eq!(out_dir, None);
+                assert!(!force);
+                assert!(!json);
+            }
+            other => panic!("unexpected cmd: {other:?}"),
+        }
+
+        let cli_all = Cli::try_parse_from([
+            "gesearch",
+            "models",
+            "fetch",
+            "--profile",
+            "all",
+            "--out-dir",
+            "/tmp/racine-models",
+            "--force",
+            "--json",
+        ])
+        .expect("parse models fetch all");
+        match cli_all.cmd {
+            Command::Models {
+                cmd:
+                    ModelsCommand::Fetch {
+                        profile,
+                        out_dir,
+                        force,
+                        json,
+                    },
+            } => {
+                assert_eq!(profile, FetchProfile::All);
+                assert_eq!(out_dir, Some(PathBuf::from("/tmp/racine-models")));
+                assert!(force);
+                assert!(json);
+            }
+            other => panic!("unexpected cmd: {other:?}"),
+        }
+    }
 
     #[test]
     fn cli_auto_joins_unquoted_multi_word_queries() {

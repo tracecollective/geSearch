@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use memmap2::{Mmap, MmapOptions};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
@@ -10,7 +10,7 @@ use std::path::Path;
 const MAGIC: &[u8; 8] = b"RACINE01";
 const ALIGN: usize = 64;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TensorMeta {
     pub name: String,
     pub dtype: String,
@@ -19,7 +19,7 @@ pub struct TensorMeta {
     pub nbytes: usize,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RacineHeader {
     pub kind: String,
     pub vocab_size: usize,

@@ -203,12 +203,12 @@ pub fn resolve_late_model_path(models_dir: &Path, profile: RacineProfile) -> Opt
 pub fn missing_accurate_model_error(models_dir: &Path) -> anyhow::Error {
     anyhow::anyhow!(
         "Racine `accurate` profile weights not found in {} (looked for: {}).\n\
-         Export the full 149M `Linkup-Platform/linkup-racine-late` model to `{}` \
-         (e.g. via `crates/racine-cpu/tools/export_racine.py`) or set `--models-dir` / `$GESEARCH_MODELS_DIR`.\n\
+         Fetch and convert the full 149M `Linkup-Platform/linkup-racine-late` model with:\n\
+           gesearch models fetch --profile accurate\n\
+         (or point to an existing directory via `--models-dir` / `$GESEARCH_MODELS_DIR`).\n\
          To use the fast 33 MiB tier instead, omit `--profile` or pass `--profile fast` (`late-xs.racine`).",
         models_dir.display(),
         RacineProfile::Accurate.late_model_candidates().join(", "),
-        models_dir.join("late.racine").display(),
     )
 }
 
