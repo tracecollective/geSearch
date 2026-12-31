@@ -345,7 +345,6 @@ unsafe fn dense_scan_i8_avx2(
     let chunks = dim / 32;
     let q_ptr = q_u8.as_ptr();
     let d_ptr = docs_i8.as_ptr();
-    let ones16 = _mm256_set1_epi16(1);
     let n_docs = doc_scales.len();
     for i in 0..n_docs {
         if let (Some(lanes), Some(mask)) = (doc_lanes, lane_mask)
@@ -358,11 +357,18 @@ unsafe fn dense_scan_i8_avx2(
         let dp = unsafe { d_ptr.add(i * dim) };
         for c in 0..chunks {
             unsafe {
-                let qv = _mm256_loadu_si256(q_ptr.add(c * 32) as *const __m256i);
-                let dv = _mm256_loadu_si256(dp.add(c * 32) as *const __m256i);
-                let prod16 = _mm256_maddubs_epi16(qv, dv);
-                let prod32 = _mm256_madd_epi16(prod16, ones16);
-                acc = _mm256_add_epi32(acc, prod32);
+                // Widen u8 -> i16 and i8 -> i16 before _mm256_madd_epi16 so
+                // pairwise products accumulate directly in exact i32 without
+                // _mm256_maddubs_epi16's signed i16 saturation at ±32767.
+                let q_lo =
+                    _mm256_cvtepu8_epi16(_mm_loadu_si128(q_ptr.add(c * 32) as *const __m128i));
+                let d_lo = _mm256_cvtepi8_epi16(_mm_loadu_si128(dp.add(c * 32) as *const __m128i));
+                let q_hi =
+                    _mm256_cvtepu8_epi16(_mm_loadu_si128(q_ptr.add(c * 32 + 16) as *const __m128i));
+                let d_hi =
+                    _mm256_cvtepi8_epi16(_mm_loadu_si128(dp.add(c * 32 + 16) as *const __m128i));
+                acc = _mm256_add_epi32(acc, _mm256_madd_epi16(q_lo, d_lo));
+                acc = _mm256_add_epi32(acc, _mm256_madd_epi16(q_hi, d_hi));
             }
         }
         let sum = unsafe { hsum256_epi32(acc) };
@@ -714,7 +720,6 @@ unsafe fn maxsim_i8_avx2(
     let chunks = dim / 32;
     let q_ptr = q_u8.as_ptr();
     let d_ptr = d_i8.as_ptr();
-    let ones16 = _mm256_set1_epi16(1);
     let mut total = 0.0f32;
     for qi in 0..q_len {
         let qp = unsafe { q_ptr.add(qi * dim) };
@@ -725,10 +730,18 @@ unsafe fn maxsim_i8_avx2(
             let mut acc = _mm256_setzero_si256();
             for c in 0..chunks {
                 unsafe {
-                    let qv = _mm256_loadu_si256(qp.add(c * 32) as *const __m256i);
-                    let dv = _mm256_loadu_si256(dp.add(c * 32) as *const __m256i);
-                    let prod16 = _mm256_maddubs_epi16(qv, dv);
-                    acc = _mm256_add_epi32(acc, _mm256_madd_epi16(prod16, ones16));
+                    let q_lo =
+                        _mm256_cvtepu8_epi16(_mm_loadu_si128(qp.add(c * 32) as *const __m128i));
+                    let d_lo =
+                        _mm256_cvtepi8_epi16(_mm_loadu_si128(dp.add(c * 32) as *const __m128i));
+                    let q_hi = _mm256_cvtepu8_epi16(_mm_loadu_si128(
+                        qp.add(c * 32 + 16) as *const __m128i
+                    ));
+                    let d_hi = _mm256_cvtepi8_epi16(_mm_loadu_si128(
+                        dp.add(c * 32 + 16) as *const __m128i
+                    ));
+                    acc = _mm256_add_epi32(acc, _mm256_madd_epi16(q_lo, d_lo));
+                    acc = _mm256_add_epi32(acc, _mm256_madd_epi16(q_hi, d_hi));
                 }
             }
             let sum = unsafe { hsum256_epi32(acc) };
@@ -831,6 +844,18 @@ mod tests {
                 (simd - ref_f32).abs() < 0.05,
                 "dim={dim}: simd={simd} drifted from f32={ref_f32}"
             );
+            #[cfg(target_arch = "x86_64")]
+            if std::arch::is_x86_feature_detected!("avx2") {
+                let avx2 = unsafe {
+                    maxsim_i8_avx2(
+                        &q_u8, &q_scales, q_len, &d_i8, &d_scales, &d_bias, d_len, dim,
+                    )
+                };
+                assert!(
+                    (avx2 - ref_scalar).abs() < 1e-4,
+                    "dim={dim}: avx2={avx2} != scalar={ref_scalar}"
+                );
+            }
         }
     }
 
@@ -894,6 +919,64 @@ mod tests {
             } else {
                 assert!((out_simd[i] - out_scalar[i]).abs() < 1e-5);
             }
+        }
+
+        // Explicitly verify AVX2 parity (including identical max-magnitude self-dot
+        // that previously triggered _mm256_maddubs_epi16 i16 saturation).
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            let mut out_avx2 = vec![0.0f32; n_docs];
+            unsafe {
+                dense_scan_i8_avx2(
+                    &q_u8,
+                    q_scale,
+                    &docs_i8,
+                    &scales,
+                    &bias,
+                    dim,
+                    Some(&lanes),
+                    mask,
+                    &mut out_avx2,
+                );
+            }
+            for i in 0..n_docs {
+                if lanes[i] == 1 || lanes[i] == 3 {
+                    assert!(out_avx2[i].is_infinite() && out_avx2[i].is_sign_negative());
+                } else {
+                    assert!((out_avx2[i] - out_scalar[i]).abs() < 1e-5);
+                }
+            }
+
+            let mut self_i8 = vec![0i8; dim];
+            let (self_s, self_b) = quantize_doc_i8(&q_f32, &mut self_i8);
+            let mut self_avx2 = [0.0f32; 1];
+            let mut self_scalar = [0.0f32; 1];
+            unsafe {
+                dense_scan_i8_avx2(
+                    &q_u8,
+                    q_scale,
+                    &self_i8,
+                    &[self_s],
+                    &[self_b],
+                    dim,
+                    None,
+                    None,
+                    &mut self_avx2,
+                );
+            }
+            dense_scan_i8_scalar(
+                &q_u8,
+                q_scale,
+                &self_i8,
+                &[self_s],
+                &[self_b],
+                dim,
+                None,
+                None,
+                &mut self_scalar,
+            );
+            assert!((self_avx2[0] - self_scalar[0]).abs() < 1e-5);
+            assert!((self_avx2[0] - 1.0).abs() < 0.02);
         }
     }
 }
