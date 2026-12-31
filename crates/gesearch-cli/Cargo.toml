@@ -1,0 +1,34 @@
+[package]
+name = "gestalt-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "geSearch (gesearch / gesearchd): Pure-Rust zero-LLM gestalt hybrid code & episodic memory search CLI and warm daemon"
+default-run = "gesearch"
+
+[lib]
+name = "gestalt_search"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gesearch"
+path = "src/main.rs"
+
+[[bin]]
+name = "gesearchd"
+path = "src/bin/gesearchd.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+gesearch-index = { path = "../gesearch-index" }
+racine-cpu = { path = "../racine-cpu", features = ["gesearch"] }
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

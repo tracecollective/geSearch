@@ -1,0 +1,23 @@
+[package]
+name = "racine-cpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pure-Rust AVX-512 VNNI / AVX2 / NEON INT8-G64 CPU inference for Linkup Racine (Sparse, Dense, Late)"
+
+[features]
+gesearch = ["dep:gesearch-index"]
+
+[dependencies]
+anyhow = "1.0"
+gesearch-index = { path = "../gesearch-index", optional = true }
+memmap2 = "0.9"
+rayon = "1.10"
+rust-stemmers = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+unicode-normalization = "0.1"
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"

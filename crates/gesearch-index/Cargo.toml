@@ -1,0 +1,18 @@
+[package]
+name = "gesearch-index"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "geSearch index engine: zero-copy mmap .hseg segments, TAAT sparse index, SIMD dense/MaxSim scorers, BM25+, RRF, 1-hop structural graph, and fsearch bridge"
+
+[dependencies]
+blake3 = "1.5"
+gesearch-simd = { path = "../gesearch-simd" }
+memmap2 = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints]
+workspace = true

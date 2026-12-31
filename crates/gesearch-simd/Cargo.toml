@@ -1,0 +1,10 @@
+[package]
+name = "gesearch-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "geSearch SIMD kernels: AVX-512 VNNI / AVX2 / NEON / scalar INT8 dense cosine scan and 64-d/128-d late-interaction MaxSim"
+
+[lints]
+workspace = true

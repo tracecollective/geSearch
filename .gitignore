@@ -1,0 +1,39 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Local index caches & sockets
+.gesearch/
+.hsearch/
+.hsearch-rs/
+.bench_idx/
+*.hseg
+*.sock
+
+# Exported neural model weights & tokenizers
+models/
+crates/racine-cpu/exported/
+*.racine
+*.ractok
+*.safetensors
+*.onnx
+*.bin
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
