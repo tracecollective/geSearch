@@ -69,10 +69,13 @@ impl Int8Backend {
     #[inline(always)]
     pub const fn needs_u8_shift(self) -> bool {
         #[cfg(target_arch = "x86_64")]
-        if matches!(self, Int8Backend::Avx512Vnni) {
-            return true;
+        {
+            matches!(self, Int8Backend::Avx512Vnni)
         }
-        false
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            false
+        }
     }
 }
 
